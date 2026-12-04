@@ -1,0 +1,34 @@
+name: ci
+
+on:
+    workflow_dispatch:
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                # Node 22 is the first with a global WebSocket, which the provider transport needs.
+                node-version: [22.x, 24.x]
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: ${{ matrix.node-version }}
+                  cache: "npm"
+            - run: npm ci
+            # Type check (sources and tests), tests (one of them against a real broker), build.
+            - run: npm run check
+            - run: node dist/cli.js --help
+            - run: npm pack --dry-run --ignore-scripts

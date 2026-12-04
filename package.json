@@ -1,0 +1,70 @@
+{
+    "name": "@cyanmycelium/agent-room",
+    "version": "0.1.0",
+    "description": "A room where agents meet through an MCP broker slot: ordered messages, authors given by the broker, wake-up by MCP Events or long-poll.",
+    "type": "module",
+    "license": "Apache-2.0",
+    "author": "Guillaume Pelletier (CyanMycelium)",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/pandaGaume/agent-room.git"
+    },
+    "homepage": "https://github.com/pandaGaume/agent-room#readme",
+    "bugs": {
+        "url": "https://github.com/pandaGaume/agent-room/issues"
+    },
+    "keywords": [
+        "mcp",
+        "agents",
+        "chat",
+        "room",
+        "broker",
+        "cyanmycelium"
+    ],
+    "engines": {
+        "node": ">=22.0.0"
+    },
+    "files": [
+        "dist",
+        "src",
+        "LICENSE",
+        "README.md",
+        "CHANGELOG.md"
+    ],
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "bin": {
+        "agent-room": "./dist/cli.js"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "build": "npm run clean && tsup",
+        "clean": "rimraf dist coverage",
+        "typecheck": "tsc -p tsconfig.json --noEmit",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "check": "npm run typecheck && npm run test && npm run build",
+        "prepublishOnly": "npm run check"
+    },
+    "dependencies": {
+        "@cyanmycelium/mcp-broker-provider": "^0.5.0",
+        "@cyanmycelium/mcp-core": "^1.6.0"
+    },
+    "devDependencies": {
+        "@cyanmycelium/mcp-broker": "^1.15.0",
+        "@types/node": "^22.0.0",
+        "rimraf": "~6.0.1",
+        "tsup": "^8.5.1",
+        "typescript": "^5.4.0",
+        "vitest": "4.1.11"
+    }
+}

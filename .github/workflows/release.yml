@@ -1,0 +1,56 @@
+name: release
+
+# Publishes @cyanmycelium/agent-room to npm when a `v*` tag is pushed, with npm
+# trusted publishing (OIDC) and provenance: no npm token is stored.
+on:
+    push:
+        tags: ["v*"]
+
+jobs:
+    publish:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            id-token: write
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 22.x
+                  registry-url: https://registry.npmjs.org
+                  cache: "npm"
+
+            # npm < 11.5.1 does not support OIDC trusted publishing, and Node 22.x
+            # ships npm 10.x, so upgrade explicitly before publish.
+            - name: Upgrade npm to enable OIDC trusted publishing
+              run: |
+                  npm install -g npm@^11
+                  echo "npm version after upgrade: $(npm --version)"
+
+            - name: Verify that the tag matches the package version
+              run: |
+                  version="$(node -p "require('./package.json').version")"
+                  if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+                    echo "Tag ${GITHUB_REF_NAME} does not match package version v${version}." >&2
+                    exit 1
+                  fi
+
+            - run: npm ci
+            - run: npm run check
+            # prepublishOnly would run the check a second time.
+            - run: npm publish --access public --provenance --ignore-scripts
+
+            - name: Dump npm debug log on failure
+              if: failure()
+              run: |
+                  npm --version
+                  npm config list
+                  for f in "$HOME"/.npm/_logs/*.log; do
+                    [ -f "$f" ] || continue
+                    echo "----- $f -----"
+                    cat "$f"
+                  done
+
+            - uses: softprops/action-gh-release@v2
+              with:
+                  generate_release_notes: true
