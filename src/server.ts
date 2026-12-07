@@ -1,6 +1,6 @@
 import { McpAdapterBase, McpBehavior, McpEventLog, McpEventsExtension, McpServerBuilder, McpToolResults } from "@cyanmycelium/mcp-core";
 import type { IMcpRequestContext, IMcpServer, IMessageTransport, McpEventsExtensionOptions, McpResourceContent, McpTool, McpToolResult } from "@cyanmycelium/mcp-core";
-import { brokerIdentity } from "./identity.js";
+import { brokerIdentity, roomCallerOf } from "./identity.js";
 import type { IdentityResolver } from "./identity.js";
 import { ROOM_BODY_SCHEMA, ROOM_MESSAGE_SCHEMA } from "./model.js";
 import type { RoomMessage, RoomPostInput } from "./model.js";
@@ -193,12 +193,13 @@ class RoomAdapter extends McpAdapterBase {
     }
 
     override async executeToolAsync(_uri: string, tool: string, args: Record<string, unknown>, request?: IMcpRequestContext): Promise<McpToolResult> {
-        const caller = this._identity(request);
+        const known = roomCallerOf(this._identity(request));
+        const caller = known?.id;
         try {
             switch (tool) {
                 case ROOM_TOOLS.post: {
-                    if (!caller) return anonymous("post");
-                    const { message, duplicate } = await this._room.post(caller, args as unknown as RoomPostInput);
+                    if (!known) return anonymous("post");
+                    const { message, duplicate } = await this._room.post(known.id, args as unknown as RoomPostInput, known.trace);
                     const { id, sequence, timestamp } = message.envelope;
                     return McpToolResults.json({ id, sequence, timestamp, duplicate });
                 }

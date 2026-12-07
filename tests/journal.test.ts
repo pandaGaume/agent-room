@@ -12,6 +12,17 @@ afterEach(async () => {
 });
 
 describe("JsonlJournal", () => {
+    test("keeps a message's trace across a reopen", async () => {
+        const path = join(dir, "trace.jsonl");
+        const trace = { correlationId: "corr_1", traceId: "0af7651916cd43dd8448eb211c80319c", disclosure: "factory-room" };
+        const first = await Room.open({ journal: new JsonlJournal(path, { sync: false }) });
+        await first.post("user:alice", { body: { text: "traced" } }, trace);
+        await first.close();
+        const second = await Room.open({ journal: new JsonlJournal(path, { sync: false }) });
+        expect(second.read(0).messages[0]!.envelope.trace).toEqual(trace);
+        await second.close();
+    });
+
     test("a missing file is an empty room; records are lines of JSON", async () => {
         const path = join(dir, "nested", "room.jsonl");
         const room = await Room.open({ journal: new JsonlJournal(path) });

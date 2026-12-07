@@ -4,7 +4,7 @@ import type { JournalRecord, RoomJournal } from "./journal.js";
 import { BUILTIN_KINDS, checkSchema, kindRegistry } from "./kinds.js";
 import type { RoomKind } from "./kinds.js";
 import { DEFAULT_LIMITS, ROLE_PREFIX } from "./model.js";
-import type { RoomBody, RoomEnvelope, RoomLimits, RoomMember, RoomMessage, RoomPostInput } from "./model.js";
+import type { RoomBody, RoomEnvelope, RoomLimits, RoomMember, RoomMessage, RoomPostInput, RoomTrace } from "./model.js";
 
 /** Why the room refused something. `invalid` is the client's mistake; `conflict` a reused key. */
 export type RoomErrorCode = "invalid" | "conflict" | "closed";
@@ -178,10 +178,11 @@ export class Room {
 
     /**
      * Posts a message for `author`, the identity the caller was given (by the
-     * broker, through the MCP surface). Resolves once the journal holds it.
+     * broker, through the MCP surface). `trace`, when the broker gave one, is
+     * kept as the envelope's `trace`. Resolves once the journal holds it.
      */
-    post(author: string, input: RoomPostInput): Promise<RoomPostResult> {
-        const result = this._writes.then(() => this._post(author, input));
+    post(author: string, input: RoomPostInput, trace?: RoomTrace): Promise<RoomPostResult> {
+        const result = this._writes.then(() => this._post(author, input, trace));
         this._writes = result.catch(() => undefined);
         return result;
     }
@@ -277,10 +278,11 @@ export class Room {
 
     // -----------------------------------------------------------------------
 
-    private async _post(author: string, input: RoomPostInput): Promise<RoomPostResult> {
+    private async _post(author: string, input: RoomPostInput, trace: RoomTrace | undefined): Promise<RoomPostResult> {
         this._open();
         if (typeof author !== "string" || author.length === 0) throw new RoomError("invalid", "A message needs an author");
         const fields = this._validate(input);
+        const attested = trace === undefined ? undefined : checkTrace(trace);
 
         if (fields.clientMessageId !== undefined) {
             const earlier = this._byClientKey.get(clientKey(author, fields.clientMessageId));
@@ -298,6 +300,7 @@ export class Room {
             ...(fields.to ? { to: fields.to, audience: this._audience(fields.to) } : {}),
             ...(fields.replyTo !== undefined ? { replyTo: fields.replyTo } : {}),
             ...(fields.correlationId !== undefined ? { correlationId: fields.correlationId } : {}),
+            ...(attested ? { trace: attested } : {}),
         };
         const message: RoomMessage = { envelope, body: fields.body };
         await this._journal.append({
@@ -443,6 +446,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function onlyKeys(record: Record<string, unknown>, allowed: readonly string[], prefix: string): void {
     for (const key of Object.keys(record)) if (!allowed.includes(key)) throw new RoomError("invalid", `Unknown field: ${prefix}${key}`);
+}
+
+/** Keeps only the trace's own fields, and refuses one without its keys. */
+function checkTrace(trace: RoomTrace): RoomTrace {
+    if (!isRecord(trace) || typeof trace.correlationId !== "string" || trace.correlationId.length === 0 || typeof trace.disclosure !== "string" || trace.disclosure.length === 0)
+        throw new RoomError("invalid", "A trace needs a correlationId and a disclosure");
+    if (trace.traceId !== undefined && typeof trace.traceId !== "string") throw new RoomError("invalid", "trace.traceId must be a string");
+    return { correlationId: trace.correlationId, ...(trace.traceId !== undefined ? { traceId: trace.traceId } : {}), disclosure: trace.disclosure };
 }
 
 function clientKey(author: string, clientMessageId: string): string {
