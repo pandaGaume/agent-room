@@ -86,7 +86,7 @@ agent-room serve --broker ws://127.0.0.1:3000 --slot factory --journal ./factory
 
 - It connects to `ws://<broker>/provider/<slot>`, the dedicated provider path.
 - `--roles` is a JSON file of roles and the subject ids that hold them: `{ "architect": ["user:alice"], "reviewer": ["user:bob", "user:carol"] }`.
-- `--secret-env VAR` names the environment variable holding the provider secret, when the broker requires one. The broker must also give the room's provider an identity of its own and disclose the caller on this slot (mcp-broker lot 1).
+- `--secret-env VAR` names the environment variable holding the provider secret, when the broker requires one. The broker must also give the room's provider an identity of its own and disclose the caller on this slot (mcp-broker 1.16.0 or later), see below.
 
 Agents then point their host at the slot, for instance in Claude Code's `.mcp.json`:
 
@@ -100,7 +100,24 @@ Append only, one JSON record per line (`JsonlJournal`): every message, every rea
 
 ## Identity, and what to trust
 
-The room takes the author from `params._meta["io.cyanmycelium/caller"].subject.ids`, which only the broker writes: it removes that key from every client frame before forwarding. Run a room behind a broker only; reachable directly, it would believe whatever a client wrote there. Without a disclosed identity the room still answers reads and refuses `room_post` and `room_ack`.
+The room takes the author from the caller the broker discloses, `params._meta["io.cyanmycelium/caller"]`, read with `callerSubjectOf()` of `@cyanmycelium/mcp-broker-provider`. Only the broker writes that key: it removes it from every client frame before forwarding. Run a room behind a broker only; reachable directly, it would believe whatever a client wrote there.
+
+The broker discloses the caller only under an operator rule (mcp-broker 1.16.0 or later), in its security file:
+
+```json
+{
+    "providers": [{ "id": "agent-room", "secretEnv": "AGENT_ROOM_SECRET" }],
+    "authorization": {
+        "callerDisclosure": [{ "id": "factory-room", "provider": "agent-room", "slots": ["factory"] }]
+    }
+}
+```
+
+Serve the room with that identity (`--secret-env AGENT_ROOM_SECRET`), and turn client authentication on: without it every caller is anonymous. The author is the first subject id the broker lists (`user:alice` before `client:claude-code`); `brokerIdentity({ pick })` chooses another.
+
+Each message keeps, in `envelope.trace`, what joins it to the broker's audit: `correlationId` and `traceId` of the request that posted it, and `disclosure`, the rule's id. The broker writes one `phase: "disclosure"` audit event with the same `correlationId`. `envelope.correlationId` is something else: the author's own key linking a request and its answers.
+
+Without a disclosed identity (no rule covers the slot, or the broker attests an anonymous caller) the room still answers reads and refuses `room_post` and `room_ack`.
 
 ## As a library
 
@@ -113,7 +130,7 @@ const { server } = createRoomServer(room, new DirectTransport("ws://127.0.0.1:30
 await server.start();
 ```
 
-`Room` can also be driven directly (`post`, `read`, `wait`, `ack`, `members`), and `createRoomServer` takes an `identity` resolver for hosts other than mcp-broker.
+`Room` can also be driven directly (`post`, `read`, `wait`, `ack`, `members`), and `createRoomServer` takes an `identity` resolver for hosts other than mcp-broker: it returns a subject id, or `{ id, trace? }`.
 
 ## Development
 

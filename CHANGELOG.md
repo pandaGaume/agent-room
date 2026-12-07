@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- `envelope.trace`: `{ correlationId, traceId?, disclosure }`, set by the room from the broker's disclosure. It joins each message to the broker's `phase: "disclosure"` audit event (same `correlationId`). `Room.post(author, input, trace?)` takes it; the journal keeps it.
+
+### Changed
+
+- `brokerIdentity` reads the disclosed caller with `callerSubjectOf()` of `@cyanmycelium/mcp-broker-provider` 0.6.0. A caller meta without `disclosure` (a caller reference alone) or with empty `ids` (anonymous) gives no author, and the room refuses to write.
+- An `IdentityResolver` may return `{ id, trace? }` (`RoomCaller`) as well as a subject id.
+- Requires `@cyanmycelium/mcp-broker-provider` `^0.6.0`; tests run against `@cyanmycelium/mcp-broker` `^1.16.0`, which discloses the caller.
+
 ## [0.1.0]
 
 ### Added

@@ -3,9 +3,11 @@ import type { McpToolResult } from "@cyanmycelium/mcp-core";
 import { CALLER_META_KEY, createRoomServer, MemoryJournal, Room, ROOM_MESSAGE_EVENT, ROOM_TOOLS } from "../src/index";
 import type { RoomServer } from "../src/index";
 
-/** What the broker writes in `_meta` on a slot where it discloses the caller. */
-function asCaller(id: string): Record<string, unknown> {
-    return { [CALLER_META_KEY]: { ref: "r", correlationId: "c", traceId: "t", subject: { ids: [id, "group:agents"] } } };
+const TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+
+/** What the broker writes in `_meta` on a slot where it discloses the caller (mcp-broker 1.16.0). */
+function asCaller(id: string, ids: string[] = [id, "group:agents"]): Record<string, unknown> {
+    return { [CALLER_META_KEY]: { correlationId: `corr_${id}`, traceId: TRACE_ID, subject: { ids }, disclosure: "test-room" } };
 }
 
 let room: Room;
@@ -53,10 +55,21 @@ describe("the MCP surface", () => {
         expect(posted.sequence).toBe(1);
         const page = json<{ messages: { envelope: { author: { id: string }; audience: string[] } }[] }>(await call(ROOM_TOOLS.read, {}));
         expect(page.messages[0]).toMatchObject({ envelope: { author: { id: "user:alice" }, audience: ["user:bob"] } });
+        // P2: the envelope keeps the keys that join the message to the broker's disclosure audit.
+        expect(room.read(0).messages[0]!.envelope.trace).toEqual({ correlationId: "corr_user:alice", traceId: TRACE_ID, disclosure: "test-room" });
 
         const forged = await call(ROOM_TOOLS.post, { body: { text: "as bob" }, author: "user:bob" }, "user:alice");
         expect(forged.isError).toBe(true);
         expect(room.head).toBe(1);
+    });
+
+    test("P3: an anonymous caller, or a caller reference without a disclosure, may not write", async () => {
+        const anonymousCaller = await client.request<McpToolResult>("tools/call", { name: ROOM_TOOLS.post, arguments: { body: { text: "hi" } }, _meta: asCaller("x", []) });
+        expect(anonymousCaller.isError).toBe(true);
+        const referenceOnly = { [CALLER_META_KEY]: { ref: "r", correlationId: "c", traceId: TRACE_ID } };
+        const notAttributable = await client.request<McpToolResult>("tools/call", { name: ROOM_TOOLS.post, arguments: { body: { text: "hi" } }, _meta: referenceOnly });
+        expect(notAttributable.isError).toBe(true);
+        expect(room.head).toBe(0);
     });
 
     test("an unknown caller may read but not write", async () => {

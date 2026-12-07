@@ -22,6 +22,20 @@ export interface RoomAuthor {
     readonly roles: readonly string[];
 }
 
+/**
+ * What joins a message to the broker's audit: the keys the broker wrote when
+ * it disclosed the author. Set by the room, from the broker. Kept apart from
+ * {@link RoomEnvelope.correlationId}, which the author chooses.
+ */
+export interface RoomTrace {
+    /** The broker's correlation id of the request that posted the message, as in its disclosure audit. */
+    readonly correlationId: string;
+    /** The W3C trace id of that request. */
+    readonly traceId?: string;
+    /** The id of the operator rule under which the broker disclosed the author. */
+    readonly disclosure: string;
+}
+
 /** What the room attests about a message, and where it goes. */
 export interface RoomEnvelope {
     /** Set by the room. */
@@ -41,8 +55,10 @@ export interface RoomEnvelope {
     readonly audience?: readonly string[];
     /** The id of the message this one answers. */
     readonly replyTo?: string;
-    /** Links a request and its answers across messages. */
+    /** Links a request and its answers across messages. Chosen by the author. */
     readonly correlationId?: string;
+    /** Joins the message to the broker's audit. Set by the room, from the broker; absent when the author came from elsewhere. */
+    readonly trace?: RoomTrace;
 }
 
 /** What the author says. */
@@ -145,6 +161,11 @@ export const ROOM_MESSAGE_SCHEMA = Object.freeze({
                 audience: STRINGS,
                 replyTo: { type: "string" },
                 correlationId: { type: "string" },
+                trace: {
+                    type: "object",
+                    properties: { correlationId: { type: "string" }, traceId: { type: "string" }, disclosure: { type: "string" } },
+                    required: ["correlationId", "disclosure"],
+                },
             },
             required: ["id", "sequence", "timestamp", "author"],
         },

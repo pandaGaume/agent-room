@@ -21,6 +21,19 @@ async function openRoom(journal = new MemoryJournal(), kinds?: readonly RoomKind
 const say = (text: string, envelope: Omit<RoomPostInput, "body"> = {}): RoomPostInput => ({ body: { text }, ...envelope });
 
 describe("posting", () => {
+    test("keeps the trace the broker gave, only its own fields, and refuses one without its keys", async () => {
+        const room = await openRoom();
+        const trace = { correlationId: "corr_1", traceId: "0af7651916cd43dd8448eb211c80319c", disclosure: "factory-room" };
+        const { message } = await room.post(ALICE, say("hello"), { ...trace, extra: "dropped" } as never);
+        expect(message.envelope.trace).toEqual(trace);
+        // The author's own correlationId stays apart from the broker's.
+        const reply = await room.post(BOB, say("answer", { correlationId: "task-7" }), { correlationId: "corr_2", disclosure: "factory-room" });
+        expect(reply.message.envelope).toMatchObject({ correlationId: "task-7", trace: { correlationId: "corr_2", disclosure: "factory-room" } });
+        expect((await room.post(ALICE, say("no trace"))).message.envelope.trace).toBeUndefined();
+        await expect(room.post(ALICE, say("bad"), { correlationId: "corr_3" } as never)).rejects.toThrow("A trace needs a correlationId and a disclosure");
+        expect(room.head).toBe(3);
+    });
+
     test("the room sets the envelope: id, sequence, time, author with roles, audience", async () => {
         const room = await openRoom();
         const first = await room.post(ALICE, say("hello"));
